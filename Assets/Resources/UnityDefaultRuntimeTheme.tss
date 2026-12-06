@@ -1,0 +1,4 @@
+@import url("unity-theme://default");
+/* Imported here instead of from the UXML so it also styles dropdown menus, which live outside the document */
+@import url("AudioWatermarkDemo.uss");
+VisualElement {}

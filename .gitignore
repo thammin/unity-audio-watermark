@@ -67,3 +67,7 @@ crashlytics-build.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Codec attack scratch import
+/[Aa]ssets/AttackTemp/
+/[Aa]ssets/AttackTemp.meta

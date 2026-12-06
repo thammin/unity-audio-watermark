@@ -1,0 +1,103 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="root">
+        <ui:VisualElement class="toolbar">
+            <ui:VisualElement class="tabs">
+                <ui:Button name="tab-embed" text="Embed" class="tab" />
+                <ui:Button name="tab-attack" text="Attack" class="tab" />
+                <ui:Button name="tab-crop" text="Crop" class="tab" />
+            </ui:VisualElement>
+            <ui:DropdownField name="audio" label="Audio" class="toolbar__field toolbar__field--wide" />
+            <ui:EnumField name="payload" label="Payload" class="toolbar__field" />
+            <ui:TextField name="message" label="Message" class="toolbar__field toolbar__field--wide" />
+            <ui:Slider name="strength" label="Strength" low-value="0.05" high-value="1" class="toolbar__field" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="embed-page" class="page">
+            <ui:VisualElement class="compare compare--audio">
+                <ui:VisualElement class="card">
+                    <ui:VisualElement class="card__header">
+                        <ui:Label text="ORIGINAL" class="card__title" />
+                        <ui:Button name="play-original" text="▶" class="play" />
+                    </ui:VisualElement>
+                    <Waveform name="original-wave" class="waveform" />
+                    <ui:VisualElement class="card__header card__header--sub">
+                        <ui:Label text="Source" class="card__subtitle" />
+                    </ui:VisualElement>
+                    <ui:Label name="source-info" class="source-info" />
+                </ui:VisualElement>
+                <ui:Label text="→" class="arrow" />
+                <ui:VisualElement class="card">
+                    <ui:VisualElement class="card__header">
+                        <ui:Label text="WATERMARKED" class="card__title" />
+                        <ui:Button name="play-watermarked" text="▶" class="play" />
+                    </ui:VisualElement>
+                    <Waveform name="watermarked-wave" class="waveform" />
+                    <ui:VisualElement class="card__header card__header--sub">
+                        <ui:Label name="difference-title" text="Difference" class="card__subtitle" />
+                        <ui:Button name="play-difference" text="▶" class="play play--secondary" />
+                    </ui:VisualElement>
+                    <Waveform name="difference-wave" class="waveform waveform--difference" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement class="compare">
+                <ui:VisualElement class="card">
+                    <ui:Label text="EMBEDDED" class="card__title" />
+                    <ui:Label name="embed-text-before" class="payload-text" />
+                    <ui:Image name="embed-image-before" class="qr" />
+                </ui:VisualElement>
+                <ui:Label text="→" class="arrow" />
+                <ui:VisualElement class="card">
+                    <ui:Label text="RECOVERED" class="card__title" />
+                    <ui:Label name="embed-text-after" class="payload-text" />
+                    <ui:Image name="embed-image-after" class="qr" />
+                </ui:VisualElement>
+                <ui:VisualElement class="card card--result">
+                    <ui:Label text="BIT ERROR RATE" class="card__title" />
+                    <ui:Label name="embed-ber" text="—" class="ber" />
+                    <ui:VisualElement name="embed-stats" class="stats" />
+                    <ui:Label name="embed-status" class="status" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="attack-page" class="page">
+            <ui:VisualElement name="attack-grid" class="attack-grid" />
+        </ui:VisualElement>
+
+        <ui:VisualElement name="crop-page" class="page">
+            <ui:VisualElement class="card card--crop">
+                <ui:VisualElement class="card__header">
+                    <ui:Label name="crop-title" text="WATERMARKED" class="card__title" />
+                    <ui:Button name="play-crop" text="▶" class="play" />
+                </ui:VisualElement>
+                <ui:VisualElement class="crop-view">
+                    <Waveform name="crop-wave" class="waveform crop-view__wave" />
+                    <ui:VisualElement name="crop-shade-start" class="crop-view__shade crop-view__shade--start" />
+                    <ui:VisualElement name="crop-shade-end" class="crop-view__shade crop-view__shade--end" />
+                </ui:VisualElement>
+                <ui:MinMaxSlider name="crop-range" low-limit="0" high-limit="1" min-value="0" max-value="1" class="crop-slider" />
+            </ui:VisualElement>
+
+            <ui:VisualElement class="compare">
+                <ui:VisualElement class="card">
+                    <ui:Label text="EMBEDDED" class="card__title" />
+                    <ui:Label name="crop-text-before" class="payload-text" />
+                    <ui:Image name="crop-image-before" class="qr" />
+                </ui:VisualElement>
+                <ui:Label text="→" class="arrow" />
+                <ui:VisualElement class="card">
+                    <ui:Label text="RECOVERED" class="card__title" />
+                    <ui:Label name="crop-text-after" class="payload-text" />
+                    <ui:Image name="crop-image-after" class="qr" />
+                </ui:VisualElement>
+                <ui:VisualElement class="card card--result">
+                    <ui:Label text="BIT ERROR RATE" class="card__title" />
+                    <ui:Label name="crop-ber" text="—" class="ber" />
+                    <ui:VisualElement name="crop-stats" class="stats" />
+                    <ui:Label name="crop-status" class="status" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
