@@ -2,8 +2,9 @@ using System;
 using System.Threading.Tasks;
 
 /// <summary>
-/// DWT + DCT spread-spectrum audio watermark. One bit per frame, the payload repeats until the clip ends.
+/// DWT + DCT audio watermark using spread-transform dither modulation (STDM). One bit per frame, the payload repeats until the clip ends.
 /// A sync word in front of the payload lets extraction find the alignment again after the audio is cut.
+/// The decoder needs the same key and strength as the encoder.
 /// </summary>
 public static class AudioWatermark
 {
@@ -14,10 +15,16 @@ public static class AudioWatermark
     // With 44.1kHz input the approximation band is 0-5.5kHz, so each DCT bin is ~345Hz wide
     private static readonly int[] MidBands = { 3, 4, 5, 6 };
 
+    // Untouched neighbours of the mid band. Their loudness sets the quantization step, so the decoder can recompute it
+    private static readonly int[] ReferenceBands = { 1, 2, 7, 8, 9, 10 };
+
+    // Frames quieter than this are left alone, there's nothing to hide the watermark in
+    private const float MinReference = 1e-4f;
+
     private static readonly bool[] SyncWord = Payload.FromBytes(new byte[] { 0xB5, 0x2E, 0x91, 0x6C });
 
-    // Extraction only needs the mid-band coefficients, so they're computed directly instead of a full DCT
-    private static readonly float[,] MidBandBasis = CreateMidBandBasis();
+    // Extraction runs once per sample offset, so it uses a precomputed DCT basis instead of CosineTransform
+    private static readonly float[,] DCTBasis = CreateDCTBasis();
 
     public static int Capacity(int sampleCount) => sampleCount / SamplesPerBit;
 
@@ -37,19 +44,22 @@ public static class AudioWatermark
 
         Haar.Forward(subband, DWTIteration);
 
-        var chips = CreateChips(payload.Length, key);
+        var direction = CreateDirection(key);
         var block = new float[DCTBlockSize];
         for (var frame = 0; frame < frameCount; frame++)
         {
             Array.Copy(subband, frame * DCTBlockSize, block, 0, DCTBlockSize);
             CosineTransform.DCT(block);
 
-            var chip = GetChip(chips, frame);
-            var sign = payload[frame % payload.Length] ? chip : -chip;
-            var delta = sign * strength * GetMidBandRms(block);
+            var reference = GetReference(block);
+            if (reference < MinReference) continue;
 
-            foreach (var band in MidBands)
-                block[band] += delta;
+            var step = strength * reference;
+            var projection = Project(block, direction);
+            var target = Quantize(projection, step, payload[frame % payload.Length] ? step / 2 : 0);
+
+            for (var i = 0; i < MidBands.Length; i++)
+                block[MidBands[i]] += (target - projection) * direction[i];
 
             CosineTransform.IDCT(block);
             Array.Copy(block, 0, subband, frame * DCTBlockSize, DCTBlockSize);
@@ -63,11 +73,10 @@ public static class AudioWatermark
     /// <summary>
     /// Searches every sample offset and payload phase for the sync word, then decodes with the best alignment.
     /// </summary>
-    public static bool[] Extract(float[] samples, int bitCount, int key)
+    public static bool[] Extract(float[] samples, int bitCount, float strength, int key)
     {
         var length = SyncWord.Length + bitCount;
-        var period = length * 2;
-        var chips = CreateChips(length, key);
+        var direction = CreateDirection(key);
 
         var bestScore = float.MinValue;
         float[] bestFold = null;
@@ -77,12 +86,12 @@ public static class AudioWatermark
         // Offsets are independent, so they're searched in parallel
         Parallel.For(0, SamplesPerBit, offset =>
         {
-            var fold = FoldFrames(samples, offset, period);
-            for (var phase = 0; phase < period; phase++)
+            var fold = FoldFrames(samples, offset, length, strength, direction);
+            for (var phase = 0; phase < length; phase++)
             {
                 var score = 0f;
                 for (var i = 0; i < SyncWord.Length; i++)
-                    score += GetBitScore(fold, chips, i, phase) * (SyncWord[i] ? 1 : -1);
+                    score += fold[Wrap(i - phase, length)] * (SyncWord[i] ? 1 : -1);
 
                 lock (bestLock)
                 {
@@ -98,7 +107,7 @@ public static class AudioWatermark
 
         var bits = new bool[bitCount];
         for (var i = 0; i < bitCount; i++)
-            bits[i] = GetBitScore(bestFold, chips, SyncWord.Length + i, bestPhase) > 0;
+            bits[i] = bestFold[Wrap(SyncWord.Length + i - bestPhase, length)] > 0;
         return bits;
     }
 
@@ -111,28 +120,39 @@ public static class AudioWatermark
     }
 
     /// <summary>
-    /// Pseudo-random ±1 per payload bit, negated on every other repetition.
-    /// Without the flip, a sustained tone would bias each bit the same way on every repetition.
+    /// Pseudo-random ±1/2 per mid band (a unit vector). Only this direction of the mid band is quantized.
     /// </summary>
-    private static float GetChip(float[] chips, int frame)
-    {
-        var chip = chips[frame % chips.Length];
-        return (frame / chips.Length) % 2 == 0 ? chip : -chip;
-    }
-
-    private static float[] CreateChips(int count, int key)
+    private static float[] CreateDirection(int key)
     {
         var random = new Random(key);
-        var chips = new float[count];
-        for (var i = 0; i < count; i++)
-            chips[i] = random.Next(2) == 0 ? -1f : 1f;
-        return chips;
+        var direction = new float[MidBands.Length];
+        for (var i = 0; i < direction.Length; i++)
+            direction[i] = random.Next(2) == 0 ? -0.5f : 0.5f;
+        return direction;
     }
 
     /// <summary>
-    /// Sums each frame's normalized mid-band value into its slot within one period (two repetitions).
+    /// Bit 0 snaps to multiples of step, bit 1 to the grid shifted by half a step.
     /// </summary>
-    private static float[] FoldFrames(float[] samples, int offset, int period)
+    private static float Quantize(float value, float step, float offset)
+    {
+        return MathF.Round((value - offset) / step) * step + offset;
+    }
+
+    /// <summary>
+    /// +1 when exactly on the bit-1 grid, -1 when exactly on the bit-0 grid.
+    /// </summary>
+    private static float GetSoftBit(float projection, float step)
+    {
+        var distance0 = MathF.Abs(projection - Quantize(projection, step, 0));
+        var distance1 = MathF.Abs(projection - Quantize(projection, step, step / 2));
+        return (distance0 - distance1) / (step / 2);
+    }
+
+    /// <summary>
+    /// Sums each frame's soft bit into its slot within one payload length.
+    /// </summary>
+    private static float[] FoldFrames(float[] samples, int offset, int length, float strength, float[] direction)
     {
         var frameCount = Capacity(samples.Length - offset);
         var subband = new float[frameCount * SamplesPerBit];
@@ -140,54 +160,56 @@ public static class AudioWatermark
 
         Haar.Forward(subband, DWTIteration);
 
-        var fold = new float[period];
+        var fold = new float[length];
+        var block = new float[DCTBlockSize];
         for (var frame = 0; frame < frameCount; frame++)
         {
-            var sum = 0f;
-            var squareSum = 0f;
-            for (var b = 0; b < MidBands.Length; b++)
+            for (var k = 0; k < DCTBlockSize; k++)
             {
                 var coefficient = 0f;
                 for (var i = 0; i < DCTBlockSize; i++)
-                    coefficient += subband[frame * DCTBlockSize + i] * MidBandBasis[b, i];
-                sum += coefficient;
-                squareSum += coefficient * coefficient;
+                    coefficient += subband[frame * DCTBlockSize + i] * DCTBasis[k, i];
+                block[k] = coefficient;
             }
 
-            // Normalized so loud frames don't outvote quiet ones
-            var rms = MathF.Sqrt(squareSum / MidBands.Length);
-            if (rms > 0)
-                fold[frame % period] += sum / rms;
+            var reference = GetReference(block);
+            if (reference < MinReference) continue;
+
+            fold[frame % length] += GetSoftBit(Project(block, direction), strength * reference);
         }
         return fold;
     }
 
-    /// <summary>
-    /// Fold slot k holds original frame k + phase. Each bit sits at two places per period, the second one sign-flipped.
-    /// </summary>
-    private static float GetBitScore(float[] fold, float[] chips, int bit, int phase)
+    private static float Project(float[] block, float[] direction)
     {
-        var period = fold.Length;
-        var first = fold[((bit - phase) % period + period) % period];
-        var second = fold[((bit + chips.Length - phase) % period + period) % period];
-        return chips[bit] * (first - second);
+        var projection = 0f;
+        for (var i = 0; i < MidBands.Length; i++)
+            projection += block[MidBands[i]] * direction[i];
+        return projection;
     }
 
-    private static float[,] CreateMidBandBasis()
-    {
-        var basis = new float[MidBands.Length, DCTBlockSize];
-        var scale = MathF.Sqrt(2f / DCTBlockSize);
-        for (var b = 0; b < MidBands.Length; b++)
-            for (var i = 0; i < DCTBlockSize; i++)
-                basis[b, i] = scale * MathF.Cos((2f * i + 1f) * MidBands[b] * MathF.PI / (2f * DCTBlockSize));
-        return basis;
-    }
-
-    private static float GetMidBandRms(float[] block)
+    private static float GetReference(float[] block)
     {
         var sum = 0f;
-        foreach (var band in MidBands)
+        foreach (var band in ReferenceBands)
             sum += block[band] * block[band];
-        return MathF.Sqrt(sum / MidBands.Length);
+        return MathF.Sqrt(sum / ReferenceBands.Length);
+    }
+
+    private static int Wrap(int index, int length) => (index % length + length) % length;
+
+    /// <summary>
+    /// Same orthonormal DCT-II as CosineTransform.DCT, as a matrix.
+    /// </summary>
+    private static float[,] CreateDCTBasis()
+    {
+        var basis = new float[DCTBlockSize, DCTBlockSize];
+        for (var k = 0; k < DCTBlockSize; k++)
+        {
+            var scale = MathF.Sqrt((k == 0 ? 1f : 2f) / DCTBlockSize);
+            for (var i = 0; i < DCTBlockSize; i++)
+                basis[k, i] = scale * MathF.Cos((2f * i + 1f) * k * MathF.PI / (2f * DCTBlockSize));
+        }
+        return basis;
     }
 }

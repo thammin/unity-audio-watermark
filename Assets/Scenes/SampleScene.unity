@@ -355,7 +355,7 @@ MonoBehaviour:
   payloadType: 0
   message: Hello, Unity!
   watermark: {fileID: 2800000, guid: 6b618d5bf87b4419929b24b6d5e65644, type: 3}
-  strength: 0.3
+  strength: 1
   key: 1234
 --- !u!1660057539 &9223372036854775807
 SceneRoots:

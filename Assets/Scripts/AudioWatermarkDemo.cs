@@ -14,7 +14,7 @@ public class AudioWatermarkDemo : MonoBehaviour
     public string message = "Hello, Unity!";
     public Texture2D watermark;
 
-    [Range(0.05f, 1f)] public float strength = 0.3f;
+    [Range(0.25f, 3f)] public float strength = 1f;
     public int key = 1234;
 
     private enum Page { Embed, Attack, Crop }
@@ -295,7 +295,7 @@ public class AudioWatermarkDemo : MonoBehaviour
         for (var i = 0; i < mono.Length; i++)
             difference[i] = marked[i] - mono[i];
 
-        var recovered = AudioWatermark.Extract(marked, bits.Length, key);
+        var recovered = AudioWatermark.Extract(marked, bits.Length, strength, key);
         var bitErrorRate = AudioWatermark.BitErrorRate(bits, recovered);
 
         watermarkedClip = CreateClip("Watermarked", markedInterleaved, channels, sampleRate);
@@ -351,11 +351,12 @@ public class AudioWatermarkDemo : MonoBehaviour
         var inputChannels = channels;
         var inputRate = sampleRate;
         var watermarkKey = key;
+        var watermarkStrength = strength;
 
         AttackResult Extract(float[] attacked, int rate)
         {
             var mono = AudioUtility.Resample(AudioUtility.ToMono(attacked, inputChannels), rate, inputRate);
-            var recovered = AudioWatermark.Extract(mono, expected.Length, watermarkKey);
+            var recovered = AudioWatermark.Extract(mono, expected.Length, watermarkStrength, watermarkKey);
             return new AttackResult
             {
                 Attacked = attacked,
@@ -467,7 +468,7 @@ public class AudioWatermarkDemo : MonoBehaviour
             return;
         }
 
-        var recovered = AudioWatermark.Extract(croppedMono, bits.Length, key);
+        var recovered = AudioWatermark.Extract(croppedMono, bits.Length, strength, key);
         var bitErrorRate = AudioWatermark.BitErrorRate(bits, recovered);
         cropClip = CreateClip("Cropped", cropped, channels, sampleRate);
 

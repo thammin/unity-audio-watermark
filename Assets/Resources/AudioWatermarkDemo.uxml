@@ -9,7 +9,7 @@
             <ui:DropdownField name="audio" label="Audio" class="toolbar__field toolbar__field--wide" />
             <ui:EnumField name="payload" label="Payload" class="toolbar__field" />
             <ui:TextField name="message" label="Message" class="toolbar__field toolbar__field--wide" />
-            <ui:Slider name="strength" label="Strength" low-value="0.05" high-value="1" class="toolbar__field" />
+            <ui:Slider name="strength" label="Strength" low-value="0.25" high-value="3" class="toolbar__field" />
         </ui:VisualElement>
 
         <ui:VisualElement name="embed-page" class="page">
